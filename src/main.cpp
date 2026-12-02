@@ -145,10 +145,19 @@ void StopAndUnregisterDaemon() {
     }
 }
 
+bool IsTaskmgrIfeoArg(const wchar_t* arg) {
+    if (!arg || !*arg) return false;
+    const wchar_t* base = arg;
+    for (const wchar_t* p = arg; *p; ++p) {
+        if (*p == L'\\' || *p == L'/') base = p + 1;
+    }
+    return _wcsicmp(base, L"taskmgr.exe") == 0 || _wcsicmp(base, L"taskmgr") == 0;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
-    // Parse CLI options: /0.. /6 to open specific tab, /elevated after UAC restart, /multi for side-by-side testing, /daemon for background perf sampling
+    // Parse CLI options: /0../7 (direct launch) or /tab:0../tab:7 to open specific tab, /elevated after UAC restart, /multi for side-by-side testing, /daemon for background perf sampling
     int requestedTab = -1;
     bool isElevatedRestart = false;
     bool allowMultiple = false;
@@ -159,6 +168,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
+        // When launched via IFEO\Taskmgr.exe, Windows passes "...\taskmgr.exe /2" (Ctrl+Shift+Esc), /3, /4, /7
+        // as internal launch-source flags rather than tab indices.
+        bool launchedViaIfeo = (argc >= 2 && IsTaskmgrIfeoArg(argv[1]));
         for (int i = 1; i < argc; ++i) {
             if (_wcsicmp(argv[i], L"/elevated") == 0 || _wcsicmp(argv[i], L"-elevated") == 0) {
                 isElevatedRestart = true;
@@ -174,6 +186,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                 isIfeoUninstall = true;
                 if (i + 1 < argc) ifeoTargetPath = argv[++i];
             } else if ((argv[i][0] == L'/' || argv[i][0] == L'-') &&
+                       _wcsnicmp(argv[i] + 1, L"tab:", 4) == 0 &&
+                       argv[i][5] >= L'0' && argv[i][5] <= L'7' && argv[i][6] == L'\0') {
+                requestedTab = argv[i][5] - L'0';
+            } else if (!launchedViaIfeo && (argv[i][0] == L'/' || argv[i][0] == L'-') &&
                        argv[i][1] >= L'0' && argv[i][1] <= L'7' && argv[i][2] == L'\0') {
                 requestedTab = argv[i][1] - L'0';
             }

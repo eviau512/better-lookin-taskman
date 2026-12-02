@@ -38,7 +38,7 @@ build.bat
 ```
 
 ### CLI Options
-- `/0` .. `/7`: Open directly on the corresponding tab (`0 = Processes`, `1 = Performance`, ..., `7 = Lock Check`).
+- `/0` .. `/7` (direct launch) or `/tab:0` .. `/tab:7`: Open directly on the corresponding tab (`0 = Processes`, `1 = Performance`, ..., `7 = Lock Check`). Windows IFEO shell flags (such as `taskmgr.exe /2`) are ignored automatically so the last-used tab is preserved.
 - `/multi`: Allow running another instance side-by-side without starting `/daemon`.
 - `/daemon`: Run the headless `500ms` ring-buffer collector only.
 
@@ -78,7 +78,7 @@ build.bat
 构建完成后会在仓库根目录生成独立的 `TaskmgrEnhanced.exe`（默认已列入 `.gitignore`，不会提交编译产物到仓库）。
 
 ### 常用启动参数
-- `/0` .. `/7`：启动时直接定位到第 0–7 个选项卡（例如 `/1` 直接打开性能页、`/7` 直接打开占用检查页）。
+- `/0` .. `/7`（直接启动时）或 `/tab:0` .. `/tab:7`：启动时直接定位到第 0–7 个选项卡（例如 `/1` 直接打开性能页、`/7` 直接打开占用检查页）；通过系统 IFEO 唤起时会自动忽略 Windows 附带的 `/2` 等内部来源标记，保留上次停留的选项卡。
 - `/multi`：允许并存多开实例（用于对比测试，不触发常驻 `/daemon`）。
 - `/daemon`：仅在后台维持 500ms 性能环形缓冲采样（无界面）。
 
