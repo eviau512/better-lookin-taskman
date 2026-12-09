@@ -12,10 +12,10 @@ namespace taskman {
 static constexpr int kHistoryLen = 60;
 static constexpr int kRawHistoryLen = 480; // 480 * 500ms = 240s (4 minutes)
 static constexpr uint32_t kPerfRingMagic = 0x42544D50u; // 'BTMP'
-static constexpr uint32_t kPerfRingVersion = 1u;
+static constexpr uint32_t kPerfRingVersion = 2u;
 static constexpr int kMaxRawCores = 64;
 static constexpr int kMaxRawDisks = 8;
-static constexpr int kMaxRawNets  = 8;
+static constexpr int kMaxRawNets  = 12;
 static constexpr int kMaxRawGpus  = 4;
 
 #pragma pack(push, 1)
@@ -28,6 +28,7 @@ struct RawPerfSlot {
     float diskActive[kMaxRawDisks] = {};
     float diskReadMBs[kMaxRawDisks] = {};
     float diskWriteMBs[kMaxRawDisks] = {};
+    uint64_t netLuid[kMaxRawNets] = {};
     float netSendMbps[kMaxRawNets] = {};
     float netRecvMbps[kMaxRawNets] = {};
     float gpu3D[kMaxRawGpus] = {};
@@ -125,6 +126,7 @@ struct PerfNetInfo {
     std::wstring ipv6;
     uint64_t linkSpeedBps = 0;
     bool connected = false;
+    bool isPhysical = false;
 
     double sendBytesPerSec = 0.0;
     double recvBytesPerSec = 0.0;
@@ -186,6 +188,7 @@ private:
     void InitMemoryHardware();
     void InitDisks();
     void InitNetworks();
+    void RefreshNetworks(bool preserveExisting);
     void InitGpus();
     void InitPdh();
     void InitSharedHistory();
@@ -211,6 +214,7 @@ private:
     };
     std::vector<CoreTimePrev> prevCoreTimes_;
     ULONGLONG prevSampleTickMs_ = 0;
+    ULONGLONG lastNetEnumTickMs_ = 0;
 
     UpdateSpeed activeSpeed_ = UpdateSpeed::Normal;
     HANDLE hMapFile_ = nullptr;

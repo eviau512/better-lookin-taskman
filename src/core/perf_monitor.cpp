@@ -163,6 +163,14 @@ static std::wstring AnsiToWide(const char* s) {
     return TrimStr(out);
 }
 
+static int FindNetSlotIndex(const RawPerfSlot& sl, uint64_t luid) {
+    if (luid == 0) return -1;
+    for (int i = 0; i < kMaxRawNets; ++i) {
+        if (sl.netLuid[i] == luid) return i;
+    }
+    return -1;
+}
+
 PerfMonitor::PerfMonitor() = default;
 
 PerfMonitor::~PerfMonitor() {
@@ -284,10 +292,12 @@ void PerfMonitor::SyncFromSharedRing(bool updateLiveReadout) {
             disks_[static_cast<size_t>(i)].readBytesPerSec = latest.diskReadMBs[i] * 1024.0 * 1024.0;
             disks_[static_cast<size_t>(i)].writeBytesPerSec = latest.diskWriteMBs[i] * 1024.0 * 1024.0;
         }
-        int nn = (std::min)(static_cast<int>(nets_.size()), kMaxRawNets);
-        for (int i = 0; i < nn; ++i) {
-            nets_[static_cast<size_t>(i)].sendBytesPerSec = latest.netSendMbps[i] * 1000000.0 / 8.0;
-            nets_[static_cast<size_t>(i)].recvBytesPerSec = latest.netRecvMbps[i] * 1000000.0 / 8.0;
+        for (auto& net : nets_) {
+            int idx = FindNetSlotIndex(latest, net.luidValue);
+            if (idx >= 0) {
+                net.sendBytesPerSec = latest.netSendMbps[idx] * 1000000.0 / 8.0;
+                net.recvBytesPerSec = latest.netRecvMbps[idx] * 1000000.0 / 8.0;
+            }
         }
         int ng = (std::min)(static_cast<int>(gpus_.size()), kMaxRawGpus);
         for (int i = 0; i < ng; ++i) {
@@ -317,6 +327,22 @@ void PerfMonitor::AppendSlotToSharedRing(const RawPerfSlot& slot) {
             uint32_t idx = sharedRing_->writePos % kRawHistoryLen;
             sharedRing_->slots[idx] = slot;
             sharedRing_->writePos++;
+        } else if (sharedRing_->writePos > 0) {
+            // Merge any adapter LUID not yet tracked by the other writer in this tick window
+            uint32_t lastIdx = (sharedRing_->writePos - 1) % kRawHistoryLen;
+            RawPerfSlot& dst = sharedRing_->slots[lastIdx];
+            for (int i = 0; i < kMaxRawNets; ++i) {
+                if (slot.netLuid[i] == 0) continue;
+                if (FindNetSlotIndex(dst, slot.netLuid[i]) >= 0) continue;
+                for (int j = 0; j < kMaxRawNets; ++j) {
+                    if (dst.netLuid[j] == 0) {
+                        dst.netLuid[j] = slot.netLuid[i];
+                        dst.netSendMbps[j] = slot.netSendMbps[i];
+                        dst.netRecvMbps[j] = slot.netRecvMbps[i];
+                        break;
+                    }
+                }
+            }
         }
     }
     if (hRingMutex_) ReleaseMutex(hRingMutex_);
@@ -373,8 +399,11 @@ void PerfMonitor::RebuildHistoriesForSpeed(UpdateSpeed speed) {
 
     int numCores = (std::min)(static_cast<int>(cpu_.coreHistories.size()), kMaxRawCores);
     int numDisks = (std::min)(static_cast<int>(disks_.size()), kMaxRawDisks);
-    int numNets  = (std::min)(static_cast<int>(nets_.size()), kMaxRawNets);
+    int numNets  = static_cast<int>(nets_.size());
     int numGpus  = (std::min)(static_cast<int>(gpus_.size()), kMaxRawGpus);
+    std::vector<double> sNetTx(static_cast<size_t>(numNets), 0.0);
+    std::vector<double> sNetRx(static_cast<size_t>(numNets), 0.0);
+    std::vector<int> netCnt(static_cast<size_t>(numNets), 0);
 
     for (int pt = 0; pt < kHistoryLen; ++pt) {
         int64_t backBuckets = static_cast<int64_t>(kHistoryLen - 1 - pt);
@@ -385,7 +414,9 @@ void PerfMonitor::RebuildHistoriesForSpeed(UpdateSpeed speed) {
         double sCpu = 0.0, sKern = 0.0, sMem = 0.0;
         double sCore[kMaxRawCores] = {};
         double sDiskAct[kMaxRawDisks] = {}, sDiskRd[kMaxRawDisks] = {}, sDiskWr[kMaxRawDisks] = {};
-        double sNetTx[kMaxRawNets] = {}, sNetRx[kMaxRawNets] = {};
+        std::fill(sNetTx.begin(), sNetTx.end(), 0.0);
+        std::fill(sNetRx.begin(), sNetRx.end(), 0.0);
+        std::fill(netCnt.begin(), netCnt.end(), 0);
         double sGpu3d[kMaxRawGpus] = {}, sGpuCp[kMaxRawGpus] = {}, sGpuVe[kMaxRawGpus] = {},
                sGpuVd[kMaxRawGpus] = {}, sGpuOv[kMaxRawGpus] = {}, sGpuDm[kMaxRawGpus] = {};
         int count = 0;
@@ -401,8 +432,12 @@ void PerfMonitor::RebuildHistoriesForSpeed(UpdateSpeed speed) {
                 sDiskWr[d]  += sl.diskWriteMBs[d];
             }
             for (int n = 0; n < numNets; ++n) {
-                sNetTx[n] += sl.netSendMbps[n];
-                sNetRx[n] += sl.netRecvMbps[n];
+                int sIdx = FindNetSlotIndex(sl, nets_[static_cast<size_t>(n)].luidValue);
+                if (sIdx >= 0) {
+                    sNetTx[static_cast<size_t>(n)] += sl.netSendMbps[sIdx];
+                    sNetRx[static_cast<size_t>(n)] += sl.netRecvMbps[sIdx];
+                    netCnt[static_cast<size_t>(n)]++;
+                }
             }
             for (int g = 0; g < numGpus; ++g) {
                 sGpu3d[g] += sl.gpu3D[g];
@@ -450,8 +485,12 @@ void PerfMonitor::RebuildHistoriesForSpeed(UpdateSpeed speed) {
                 disks_[static_cast<size_t>(d)].writeHistory[idx]  = sDiskWr[d] * inv;
             }
             for (int n = 0; n < numNets; ++n) {
-                nets_[static_cast<size_t>(n)].sendHistory[idx] = sNetTx[n] * inv;
-                nets_[static_cast<size_t>(n)].recvHistory[idx] = sNetRx[n] * inv;
+                int nc = netCnt[static_cast<size_t>(n)];
+                if (nc > 0) {
+                    double nInv = 1.0 / static_cast<double>(nc);
+                    nets_[static_cast<size_t>(n)].sendHistory[idx] = sNetTx[static_cast<size_t>(n)] * nInv;
+                    nets_[static_cast<size_t>(n)].recvHistory[idx] = sNetRx[static_cast<size_t>(n)] * nInv;
+                }
             }
             for (int g = 0; g < numGpus; ++g) {
                 gpus_[static_cast<size_t>(g)].hist3D[idx]          = sGpu3d[g] * inv;
@@ -800,15 +839,33 @@ void PerfMonitor::InitDisks() {
 }
 
 void PerfMonitor::InitNetworks() {
-    nets_.clear();
+    RefreshNetworks(false);
+}
 
+void PerfMonitor::RefreshNetworks(bool preserveExisting) {
     ULONG sz = 0;
     GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, nullptr, &sz);
-    if (sz == 0) return;
+    if (sz == 0) {
+        if (!preserveExisting) nets_.clear();
+        lastNetEnumTickMs_ = GetTickCount64();
+        return;
+    }
     std::vector<BYTE> buf(sz);
     auto* addrs = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data());
-    if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addrs, &sz) != ERROR_SUCCESS) return;
+    if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addrs, &sz) != ERROR_SUCCESS) {
+        lastNetEnumTickMs_ = GetTickCount64();
+        return;
+    }
 
+    auto findPrev = [&](uint64_t luid) -> const PerfNetInfo* {
+        if (!preserveExisting || luid == 0) return nullptr;
+        for (const auto& prev : nets_) {
+            if (prev.luidValue == luid) return &prev;
+        }
+        return nullptr;
+    };
+
+    std::vector<PerfNetInfo> updated;
     int ethCount = 0, wifiCount = 0;
     for (auto* a = addrs; a != nullptr; a = a->Next) {
         if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfType == IF_TYPE_TUNNEL) continue;
@@ -874,15 +931,46 @@ void PerfMonitor::InitNetworks() {
         row.InterfaceLuid = a->Luid;
         if (GetIfEntry2(&row) == NO_ERROR) {
             ni.linkSpeedBps = row.TransmitLinkSpeed;
-            ni.prevInOctets = row.InOctets;
-            ni.prevOutOctets = row.OutOctets;
-            ni.hasPrevOctets = true;
+            ni.isPhysical = (row.InterfaceAndOperStatusFlags.HardwareInterface != 0) ||
+                            (row.InterfaceAndOperStatusFlags.ConnectorPresent != 0);
+            if (const PerfNetInfo* prev = findPrev(ni.luidValue)) {
+                ni.sendBytesPerSec = prev->sendBytesPerSec;
+                ni.recvBytesPerSec = prev->recvBytesPerSec;
+                ni.prevOutOctets = prev->prevOutOctets;
+                ni.prevInOctets = prev->prevInOctets;
+                ni.hasPrevOctets = prev->hasPrevOctets;
+                ni.sendHistory = prev->sendHistory;
+                ni.recvHistory = prev->recvHistory;
+            } else {
+                ni.prevInOctets = row.InOctets;
+                ni.prevOutOctets = row.OutOctets;
+                ni.hasPrevOctets = true;
+            }
+        } else if (const PerfNetInfo* prev = findPrev(ni.luidValue)) {
+            ni.isPhysical = prev->isPhysical;
+            ni.linkSpeedBps = prev->linkSpeedBps;
+            ni.sendBytesPerSec = prev->sendBytesPerSec;
+            ni.recvBytesPerSec = prev->recvBytesPerSec;
+            ni.prevOutOctets = prev->prevOutOctets;
+            ni.prevInOctets = prev->prevInOctets;
+            ni.hasPrevOctets = prev->hasPrevOctets;
+            ni.sendHistory = prev->sendHistory;
+            ni.recvHistory = prev->recvHistory;
         }
 
-        ni.sendHistory.assign(kHistoryLen, 0.0);
-        ni.recvHistory.assign(kHistoryLen, 0.0);
-        nets_.push_back(std::move(ni));
+        if (ni.sendHistory.size() != kHistoryLen) ni.sendHistory.assign(kHistoryLen, 0.0);
+        if (ni.recvHistory.size() != kHistoryLen) ni.recvHistory.assign(kHistoryLen, 0.0);
+        updated.push_back(std::move(ni));
     }
+
+    // Keep physical adapters ahead of virtual/tunnel adapters regardless of Windows route-metric reordering
+    std::stable_sort(updated.begin(), updated.end(), [](const PerfNetInfo& a, const PerfNetInfo& b) {
+        if (a.isPhysical != b.isPhysical) return a.isPhysical > b.isPhysical;
+        return a.luidValue < b.luidValue;
+    });
+
+    nets_ = std::move(updated);
+    lastNetEnumTickMs_ = GetTickCount64();
 }
 
 void PerfMonitor::InitGpus() {
@@ -1064,6 +1152,7 @@ void PerfMonitor::Sample(DWORD processCount, DWORD totalThreads, DWORD totalHand
     }
     int nn = (std::min)(static_cast<int>(nets_.size()), kMaxRawNets);
     for (int i = 0; i < nn; ++i) {
+        slot.netLuid[i]     = nets_[static_cast<size_t>(i)].luidValue;
         slot.netSendMbps[i] = static_cast<float>((nets_[static_cast<size_t>(i)].sendBytesPerSec * 8.0) / 1000000.0);
         slot.netRecvMbps[i] = static_cast<float>((nets_[static_cast<size_t>(i)].recvBytesPerSec * 8.0) / 1000000.0);
     }
@@ -1235,6 +1324,10 @@ void PerfMonitor::SampleDisks() {
 }
 
 void PerfMonitor::SampleNetworks(double dtSec) {
+    ULONGLONG now = GetTickCount64();
+    if (lastNetEnumTickMs_ == 0 || (now - lastNetEnumTickMs_) >= 3000ULL) {
+        RefreshNetworks(true);
+    }
     for (auto& n : nets_) {
         MIB_IF_ROW2 row{};
         row.InterfaceLuid.Value = n.luidValue;
