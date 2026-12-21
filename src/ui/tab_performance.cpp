@@ -355,13 +355,17 @@ int TabPerformance::GetSidebarPreferredWidth() const {
     return std::clamp(overhead + maxTextW, DpiScale(hwnd_, 228), DpiScale(hwnd_, 290));
 }
 
-int TabPerformance::GetSidebarPreferredHeight() const {
+int TabPerformance::GetSidebarHeightForCount(int count) const {
     if (!hwnd_) return 420;
     int cardPad = DpiScale(hwnd_, 6);
     int cardH = DpiScale(hwnd_, 70);
     int gap = DpiScale(hwnd_, 2);
-    int count = (std::max)(1, static_cast<int>(navItems_.size()));
-    return cardPad + count * (cardH + gap) + cardPad + DpiScale(hwnd_, 2);
+    int safeCount = (std::max)(1, count);
+    return cardPad + safeCount * (cardH + gap) + cardPad + DpiScale(hwnd_, 2);
+}
+
+int TabPerformance::GetSidebarPreferredHeight() const {
+    return GetSidebarHeightForCount(static_cast<int>(navItems_.size()));
 }
 
 int TabPerformance::GetMinimumRequiredWidth() const {
@@ -527,8 +531,8 @@ int TabPerformance::GetMinimumRequiredWidth() const {
 }
 
 int TabPerformance::GetMinimumRequiredHeight() const {
-    if (!hwnd_) return 490;
-    return (std::max)(DpiScale(hwnd_, 490), GetSidebarPreferredHeight());
+    if (!hwnd_) return 446;
+    return GetSidebarHeightForCount(6);
 }
 
 RECT TabPerformance::GetRightGraphScreenRect() const {

@@ -24,6 +24,7 @@ public:
     void SetSummaryMode(PerfSummaryMode mode, bool notifyParent = true);
     int GetSidebarPreferredWidth() const;
     int GetSidebarPreferredHeight() const;
+    int GetSidebarHeightForCount(int count) const;
     int GetMinimumRequiredWidth() const;
     int GetMinimumRequiredHeight() const;
     RECT GetRightGraphScreenRect() const;

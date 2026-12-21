@@ -176,7 +176,7 @@ bool MainWindow::Create(int nCmdShow, int initialTab) {
             int workW = mi.rcWork.right - mi.rcWork.left;
             int workH = mi.rcWork.bottom - mi.rcWork.top;
             w = std::clamp<int>(r.right - r.left, MulDiv(740, static_cast<int>(sysDpi), 96), workW);
-            h = std::clamp<int>(r.bottom - r.top, MulDiv(600, static_cast<int>(sysDpi), 96), workH);
+            h = std::clamp<int>(r.bottom - r.top, MulDiv(520, static_cast<int>(sysDpi), 96), workH);
             x = std::clamp<int>(r.left, mi.rcWork.left, mi.rcWork.right - 250);
             y = std::clamp<int>(r.top, mi.rcWork.top, mi.rcWork.bottom - 200);
             hasSavedRect = true;
@@ -784,8 +784,8 @@ int MainWindow::GetMinimumDetailedWidth() const {
 }
 
 int MainWindow::GetMinimumDetailedHeight() const {
-    if (!hwnd_) return 600;
-    int baseMin = DpiScale(hwnd_, 600);
+    if (!hwnd_) return 520;
+    int baseMin = DpiScale(hwnd_, 520);
     int chromeH = DpiScale(hwnd_, 32) + DpiScale(hwnd_, 46); // tab strip + footer
     RECT wrc{}, crc{};
     GetWindowRect(hwnd_, &wrc);
