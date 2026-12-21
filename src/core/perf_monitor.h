@@ -165,6 +165,18 @@ struct PerfGpuInfo {
     std::vector<double> histDedMem;
 };
 
+struct PerfSampleTiming {
+    double pdhMs = 0.0;
+    double cpuMs = 0.0;
+    double memMs = 0.0;
+    double diskMs = 0.0;
+    double netRefreshMs = 0.0;
+    double netSampleMs = 0.0;
+    double gpuMs = 0.0;
+    double ringMs = 0.0;
+    double totalMs = 0.0;
+};
+
 class PerfMonitor {
 public:
     PerfMonitor();
@@ -182,6 +194,7 @@ public:
     const std::vector<PerfDiskInfo>& Disks() const { return disks_; }
     const std::vector<PerfNetInfo>& Networks() const { return nets_; }
     const std::vector<PerfGpuInfo>& Gpus() const { return gpus_; }
+    const PerfSampleTiming& LastTiming() const { return lastTiming_; }
 
 private:
     void InitCpuHardware();
@@ -206,6 +219,7 @@ private:
     std::vector<PerfDiskInfo> disks_;
     std::vector<PerfNetInfo> nets_;
     std::vector<PerfGpuInfo> gpus_;
+    PerfSampleTiming lastTiming_{};
 
     struct CoreTimePrev {
         LONGLONG idle = 0;

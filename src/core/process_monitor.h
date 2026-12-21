@@ -73,6 +73,15 @@ struct ProcessTotals {
     uint64_t usedMemoryBytes = 0;
 };
 
+struct ProcRefreshTiming {
+    double winEnumMs = 0.0;
+    double pdhMs = 0.0;
+    double ntQueryMs = 0.0;
+    double metaMs = 0.0;
+    double netFallbackMs = 0.0;
+    double totalMs = 0.0;
+};
+
 class ProcessMonitor {
 public:
     ProcessMonitor();
@@ -86,6 +95,7 @@ public:
 
     const std::vector<ProcessInfo>& Processes() const { return processes_; }
     const ProcessTotals& Totals() const { return totals_; }
+    const ProcRefreshTiming& LastTiming() const { return lastTiming_; }
 
     HICON GetIconForPath(const std::wstring& path);
     std::wstring GetDescriptionForPath(const std::wstring& path);
@@ -141,6 +151,7 @@ private:
 
     std::vector<ProcessInfo> processes_;
     ProcessTotals totals_{};
+    ProcRefreshTiming lastTiming_{};
 
     std::unordered_map<DWORD, PrevTiming> prevTimings_;
     std::unordered_map<DWORD, StaticMeta> metaCache_;

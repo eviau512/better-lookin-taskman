@@ -64,6 +64,7 @@ cl.exe /nologo /c /utf-8 /std:c++17 /O2 /W3 /EHsc /MT /DUNICODE /D_UNICODE /DNOM
     src\core\uwp_apps.cpp ^
     src\core\lock_checker.cpp ^
     src\core\ifeo_manager.cpp ^
+    src\core\diag_logger.cpp ^
     src\ui\listview_theme.cpp ^
     src\ui\dialogs.cpp ^
     src\ui\tab_processes.cpp ^
@@ -93,6 +94,7 @@ link.exe /nologo /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /OUT:TaskmgrEnhanced.exe ^
     build\uwp_apps.obj ^
     build\lock_checker.obj ^
     build\ifeo_manager.obj ^
+    build\diag_logger.obj ^
     build\listview_theme.obj ^
     build\dialogs.obj ^
     build\tab_processes.obj ^

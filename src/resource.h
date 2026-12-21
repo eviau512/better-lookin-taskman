@@ -38,6 +38,10 @@
 #define IDM_ENH_KEEP_EXPLORER       40130
 #define IDM_ENH_REPLACE_TASKMGR     40131
 #define IDM_ENH_RESTORE_TASKMGR     40132
+#define IDM_ENH_DIAG_LOG_ENABLE     40133
+#define IDM_ENH_DIAG_LOG_DIR        40134
+#define IDM_ENH_DIAG_LOG_OPEN       40135
+#define IDM_ENH_DIAG_LOG_PATH_INFO  40136
 
 // View menu commands
 #define IDM_VIEW_REFRESH_NOW        40201
@@ -188,3 +192,4 @@
 #define WM_APP_NAV_TO_DETAILS       (WM_APP + 4)
 #define WM_APP_HISTORY_READY        (WM_APP + 13)
 #define WM_APP_LOCKS_READY          (WM_APP + 14)
+#define WM_APP_DIAG_PING            (WM_APP + 15)

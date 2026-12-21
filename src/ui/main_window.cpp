@@ -4,6 +4,7 @@
 #include "../core/theme.h"
 #include "../core/i18n.h"
 #include "../core/format_util.h"
+#include "../core/diag_logger.h"
 #include "../core/ifeo_manager.h"
 
 #include <objidl.h>
@@ -116,6 +117,11 @@ LRESULT CALLBACK SearchEditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 
 bool MainWindow::Create(int nCmdShow, int initialTab) {
     LoadSettings(settings_);
+    if (!DiagLogger::Instance().IsEnabled() && settings_.diagLogEnabled && !settings_.diagLogDir.empty()) {
+        DiagLogger::Instance().Configure(true, settings_.diagLogDir);
+    }
+    const bool logStart = DiagLogger::Instance().IsEnabled();
+    int64_t tStartAll = logStart ? DiagLogger::QpcNow() : 0;
     if (IfeoManager::IsOurIfeoEnabled() && !settings_.preLaunchSamplingUserSet && !settings_.preLaunchSampling) {
         settings_.preLaunchSampling = true;
         SaveSettings(settings_);
@@ -128,6 +134,7 @@ bool MainWindow::Create(int nCmdShow, int initialTab) {
         settings_.moreDetails = true;
     }
     settings_.activeTab = std::clamp(settings_.activeTab, 0, kTabCount - 1);
+    DiagLogger::Instance().SetActiveTab(settings_.activeTab);
 
     ThemeManager::Instance().Init();
     ThemeManager::Instance().ApplyTheme(settings_.themeMode);
@@ -208,21 +215,28 @@ bool MainWindow::Create(int nCmdShow, int initialTab) {
 
     ChangeWindowMessageFilterEx(hwnd_, WM_APP_BRING_TO_FRONT, MSGFLT_ALLOW, nullptr);
 
+    DiagLogger::Instance().AttachMainWindow(hwnd_);
+    int64_t tInit0 = logStart ? DiagLogger::QpcNow() : 0;
     InitMonitorsAndTabs();
+    int64_t tInit1 = logStart ? DiagLogger::QpcNow() : 0;
     perfMon_.SetUpdateSpeed(settings_.updateSpeed);
     RebuildMenu();
     ApplyCurrentTheme(false);
 
     // Single fast baseline sample before showing window; live CPU/IO deltas populate 120ms later via kWarmupTimerId.
     bool needCmd = (settings_.moreDetails && settings_.activeTab == 5 && tabDetails_.NeedsCommandLines());
+    int64_t tProc0 = logStart ? DiagLogger::QpcNow() : 0;
     procMon_.Refresh(settings_.showFullAccountName, needCmd);
+    int64_t tProc1 = logStart ? DiagLogger::QpcNow() : 0;
     DWORD totalThreads = 0;
     DWORD totalHandles = 0;
     for (const auto& p : procMon_.Processes()) {
         totalThreads += p.threadCount;
         totalHandles += p.handleCount;
     }
+    int64_t tPerf0 = logStart ? DiagLogger::QpcNow() : 0;
     perfMon_.Sample(static_cast<DWORD>(procMon_.Processes().size()), totalThreads, totalHandles);
+    int64_t tPerf1 = logStart ? DiagLogger::QpcNow() : 0;
     tabPerf_.UpdateData(perfMon_);
     appHistory_.Accumulate(procMon_.Processes(), 0.0);
 
@@ -260,6 +274,17 @@ bool MainWindow::Create(int nCmdShow, int initialTab) {
     int showCmd = (settings_.moreDetails && settings_.maximized) ? SW_SHOWMAXIMIZED : nCmdShow;
     ShowWindow(hwnd_, showCmd);
     UpdateWindow(hwnd_);
+    if (logStart) {
+        int64_t tEndAll = DiagLogger::QpcNow();
+        DiagLogger::Instance().Logf(
+            "STARTUP",
+            "total=%.1fms initTabs=%.1fms baseProc=%.1fms basePerf=%.1fms tab=%d",
+            DiagLogger::QpcToMs(tStartAll, tEndAll),
+            DiagLogger::QpcToMs(tInit0, tInit1),
+            DiagLogger::QpcToMs(tProc0, tProc1),
+            DiagLogger::QpcToMs(tPerf0, tPerf1),
+            settings_.activeTab);
+    }
     SetTimer(hwnd_, kWarmupTimerId, 120, nullptr);
     SetTimer(hwnd_, kPerfSampleTimerId, 500, nullptr);
     return true;
@@ -466,6 +491,20 @@ void MainWindow::RebuildMenu() {
     AppendMenuW(hEnh, MF_STRING, IDM_ENH_KEEP_EXPLORER, s.enhKeepExplorer);
     AppendMenuW(hEnh, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hEnh, MF_STRING, IDM_ENH_REPLACE_TASKMGR, s.enhReplaceTaskmgr);
+    AppendMenuW(hEnh, MF_SEPARATOR, 0, nullptr);
+    HMENU hDiag = CreatePopupMenu();
+    AppendMenuW(hDiag, MF_STRING, IDM_ENH_DIAG_LOG_ENABLE, s.enhDiagLogEnable);
+    AppendMenuW(hDiag, MF_STRING, IDM_ENH_DIAG_LOG_DIR, s.enhDiagLogChooseDir);
+    AppendMenuW(hDiag, MF_STRING, IDM_ENH_DIAG_LOG_OPEN, s.enhDiagLogOpenDir);
+    if (!settings_.diagLogDir.empty()) {
+        std::wstring displayPath = settings_.diagLogDir;
+        if (displayPath.size() > 48) {
+            displayPath = displayPath.substr(0, 18) + L"..." + displayPath.substr(displayPath.size() - 27);
+        }
+        AppendMenuW(hDiag, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(hDiag, MF_STRING | MF_GRAYED | MF_DISABLED, IDM_ENH_DIAG_LOG_PATH_INFO, displayPath.c_str());
+    }
+    AppendMenuW(hEnh, MF_POPUP, reinterpret_cast<UINT_PTR>(hDiag), s.menuDiagLog);
     AppendMenuW(hRoot, MF_POPUP, reinterpret_cast<UINT_PTR>(hEnh), s.menuEnhance);
 
     HMENU hView = CreatePopupMenu();
@@ -515,6 +554,8 @@ void MainWindow::UpdateMenuChecks() {
     checkItem(IDM_OPT_PRELAUNCH_SAMPLING, settings_.preLaunchSampling);
     checkItem(IDM_ENH_KEEP_EXPLORER, settings_.keepExplorerAlive);
     checkItem(IDM_ENH_REPLACE_TASKMGR, IfeoManager::IsOurIfeoEnabled());
+    checkItem(IDM_ENH_DIAG_LOG_ENABLE, settings_.diagLogEnabled && DiagLogger::Instance().IsEnabled());
+    enableItem(IDM_ENH_DIAG_LOG_OPEN, !settings_.diagLogDir.empty());
 
     checkItem(IDM_OPT_THEME_SYSTEM, settings_.themeMode == ThemeMode::System);
     checkItem(IDM_OPT_THEME_LIGHT, settings_.themeMode == ThemeMode::Light);
@@ -818,10 +859,14 @@ void MainWindow::LayoutFooterButtons() {
 
 void MainWindow::SwitchTab(int tabIdx) {
     tabIdx = std::clamp(tabIdx, 0, kTabCount - 1);
+    const bool logSw = DiagLogger::Instance().IsEnabled();
+    int64_t tSw0 = logSw ? DiagLogger::QpcNow() : 0;
+    ScopedDiagStage diagStage("SwitchTab");
     if (tabIdx != 1 && IsInPerfSummary()) {
         SetPerfSummaryMode(PerfSummaryMode::Normal);
     }
     settings_.activeTab = tabIdx;
+    DiagLogger::Instance().SetActiveTab(tabIdx);
 
     bool detail = settings_.moreDetails;
     tabProcesses_.Show(detail && tabIdx == 0);
@@ -860,6 +905,12 @@ void MainWindow::SwitchTab(int tabIdx) {
     InvalidateRect(hwnd_, &footerRect_, FALSE);
     if (IsWindowVisible(hwnd_)) {
         RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    }
+    if (logSw) {
+        double ms = DiagLogger::QpcToMs(tSw0, DiagLogger::QpcNow());
+        if (ms >= static_cast<double>(DiagLogger::Instance().SlowRefreshThresholdMs())) {
+            DiagLogger::Instance().Logf("SLOW_TAB_SWITCH", "tab=%d total=%.1fms", tabIdx, ms);
+        }
     }
 }
 
@@ -1265,6 +1316,68 @@ void MainWindow::RestoreOriginalTaskManager() {
     MessageBoxW(hwnd_, s.ifeoRestoreDoneBody, s.ifeoRestoreDoneTitle, MB_OK | MB_ICONINFORMATION);
 }
 
+void MainWindow::ToggleDiagLog() {
+    const Strings& s = GetStrings(settings_.langMode);
+    if (settings_.diagLogEnabled && DiagLogger::Instance().IsEnabled()) {
+        settings_.diagLogEnabled = false;
+        DiagLogger::Instance().Configure(false, L"");
+        SaveSettings(settings_);
+        RebuildMenu();
+        return;
+    }
+
+    if (settings_.diagLogDir.empty()) {
+        std::wstring chosen;
+        if (!ShowPickFolderDialog(hwnd_, s.diagPickFolderTitle, chosen, L"TASKMGR_ENH_DIAG_TEST_DIR") || chosen.empty()) {
+            return;
+        }
+        settings_.diagLogDir = chosen;
+    }
+
+    DWORD err = ERROR_SUCCESS;
+    if (!DiagLogger::Instance().Configure(true, settings_.diagLogDir, &err)) {
+        settings_.diagLogEnabled = false;
+        wchar_t buf[256] = {};
+        swprintf_s(buf, s.diagWriteErrFmt, err);
+        MessageBoxW(hwnd_, buf, s.menuDiagLog, MB_OK | MB_ICONERROR);
+    } else {
+        settings_.diagLogEnabled = true;
+        DiagLogger::Instance().AttachMainWindow(hwnd_);
+        DiagLogger::Instance().SetActiveTab(settings_.activeTab);
+    }
+    SaveSettings(settings_);
+    RebuildMenu();
+}
+
+void MainWindow::ChooseDiagLogDir() {
+    const Strings& s = GetStrings(settings_.langMode);
+    std::wstring chosen;
+    if (!ShowPickFolderDialog(hwnd_, s.diagPickFolderTitle, chosen, L"TASKMGR_ENH_DIAG_TEST_DIR") || chosen.empty()) {
+        return;
+    }
+    settings_.diagLogDir = chosen;
+    if (settings_.diagLogEnabled) {
+        DWORD err = ERROR_SUCCESS;
+        if (!DiagLogger::Instance().Configure(true, settings_.diagLogDir, &err)) {
+            settings_.diagLogEnabled = false;
+            wchar_t buf[256] = {};
+            swprintf_s(buf, s.diagWriteErrFmt, err);
+            MessageBoxW(hwnd_, buf, s.menuDiagLog, MB_OK | MB_ICONERROR);
+        } else {
+            DiagLogger::Instance().AttachMainWindow(hwnd_);
+            DiagLogger::Instance().SetActiveTab(settings_.activeTab);
+        }
+    }
+    SaveSettings(settings_);
+    RebuildMenu();
+}
+
+void MainWindow::OpenDiagLogDir() {
+    if (!settings_.diagLogDir.empty()) {
+        ShellExecuteW(hwnd_, L"explore", settings_.diagLogDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
 void MainWindow::UpdatePrimaryActionButton() {
     if (!hBtnMore_ || !hBtnAction_) return;
     if (IsInPerfSummary()) {
@@ -1361,6 +1474,10 @@ void MainWindow::RefreshAll(bool force) {
         return; // Win10 behavior: holding Ctrl pauses updates while focused
     }
 
+    const bool logTiming = DiagLogger::Instance().IsEnabled();
+    ScopedDiagStage diagStage("RefreshAll");
+    int64_t tStart = logTiming ? DiagLogger::QpcNow() : 0;
+
     ULONGLONG now = GetTickCount64();
     double dtSec = std::max(0.05, static_cast<double>(now - lastSampleTick_) / 1000.0);
     lastSampleTick_ = now;
@@ -1376,11 +1493,30 @@ void MainWindow::RefreshAll(bool force) {
     }
 
     perfMon_.Sample(static_cast<DWORD>(procMon_.Processes().size()), totalThreads, totalHandles);
+    int64_t tUi0 = logTiming ? DiagLogger::QpcNow() : 0;
     appHistory_.Accumulate(procMon_.Processes(), dtSec);
     UpdateTrayIcon(procMon_.Totals().cpuPercent);
 
     RefreshActiveView(true, force ? 0 : 4500);
     UpdatePrimaryActionButton();
+
+    if (logTiming) {
+        int64_t tEnd = DiagLogger::QpcNow();
+        double totalMs = DiagLogger::QpcToMs(tStart, tEnd);
+        if (totalMs >= static_cast<double>(DiagLogger::Instance().SlowRefreshThresholdMs())) {
+            const auto& pr = procMon_.LastTiming();
+            const auto& pf = perfMon_.LastTiming();
+            double uiMs = DiagLogger::QpcToMs(tUi0, tEnd);
+            DiagLogger::Instance().Logf(
+                "SLOW_REFRESH",
+                "tab=%d total=%.1fms proc=%.1fms(win=%.1f pdh=%.1f nt=%.1f meta=%.1f netFb=%.1f) "
+                "perf=%.1fms(pdh=%.1f cpu=%.1f mem=%.1f dsk=%.1f netRef=%.1f netSmp=%.1f gpu=%.1f ring=%.1f) ui=%.1fms",
+                settings_.activeTab, totalMs,
+                pr.totalMs, pr.winEnumMs, pr.pdhMs, pr.ntQueryMs, pr.metaMs, pr.netFallbackMs,
+                pf.totalMs, pf.pdhMs, pf.cpuMs, pf.memMs, pf.diskMs, pf.netRefreshMs, pf.netSampleMs, pf.gpuMs, pf.ringMs,
+                uiMs);
+        }
+    }
 }
 
 void MainWindow::RefreshActiveView(bool allowManagerRefresh, ULONGLONG minStaleMs) {
@@ -1401,7 +1537,12 @@ void MainWindow::RefreshActiveView(bool allowManagerRefresh, ULONGLONG minStaleM
         break;
     case 3:
         if (!startupInited_ || (allowManagerRefresh && (minStaleMs == 0 || now - lastStartupRefreshTick_ >= minStaleMs))) {
+            int64_t t0 = DiagLogger::Instance().IsEnabled() ? DiagLogger::QpcNow() : 0;
             startupMgr_.Refresh();
+            if (t0) {
+                double ms = DiagLogger::QpcToMs(t0, DiagLogger::QpcNow());
+                if (ms >= 50.0) DiagLogger::Instance().Logf("SLOW_STARTUP_REFRESH", "elapsed=%.1fms", ms);
+            }
             lastStartupRefreshTick_ = now;
             startupInited_ = true;
         }
@@ -1416,7 +1557,12 @@ void MainWindow::RefreshActiveView(bool allowManagerRefresh, ULONGLONG minStaleM
         break;
     case 6:
         if (!servicesInited_ || (allowManagerRefresh && (minStaleMs == 0 || now - lastServiceRefreshTick_ >= minStaleMs))) {
+            int64_t t0 = DiagLogger::Instance().IsEnabled() ? DiagLogger::QpcNow() : 0;
             serviceMgr_.Refresh();
+            if (t0) {
+                double ms = DiagLogger::QpcToMs(t0, DiagLogger::QpcNow());
+                if (ms >= 50.0) DiagLogger::Instance().Logf("SLOW_SERVICES_REFRESH", "elapsed=%.1fms", ms);
+            }
             lastServiceRefreshTick_ = now;
             servicesInited_ = true;
         }
@@ -2118,6 +2264,15 @@ void MainWindow::HandleCommand(UINT id) {
     case IDM_ENH_RESTORE_TASKMGR:
         RestoreOriginalTaskManager();
         break;
+    case IDM_ENH_DIAG_LOG_ENABLE:
+        ToggleDiagLog();
+        break;
+    case IDM_ENH_DIAG_LOG_DIR:
+        ChooseDiagLogDir();
+        break;
+    case IDM_ENH_DIAG_LOG_OPEN:
+        OpenDiagLogDir();
+        break;
 
     case IDM_OPT_THEME_SYSTEM:
         settings_.themeMode = ThemeMode::System;
@@ -2407,6 +2562,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 1;
 
     case WM_PAINT: {
+        const bool logPaint = DiagLogger::Instance().IsEnabled();
+        ScopedDiagStage diagStage("WM_PAINT");
+        int64_t tP0 = logPaint ? DiagLogger::QpcNow() : 0;
         PAINTSTRUCT ps{};
         HDC hdc = BeginPaint(hwnd_, &ps);
         RECT rc{};
@@ -2424,6 +2582,13 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             DeleteDC(mem);
         }
         EndPaint(hwnd_, &ps);
+        if (logPaint) {
+            double ms = DiagLogger::QpcToMs(tP0, DiagLogger::QpcNow());
+            if (ms >= 50.0) {
+                DiagLogger::Instance().Logf("SLOW_PAINT", "tab=%d elapsed=%.1fms size=%dx%d",
+                                            settings_.activeTab, ms, w, h);
+            }
+        }
         return 0;
     }
 
@@ -2489,6 +2654,9 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         if (wParam == kPerfSampleTimerId) {
             if (settings_.updateSpeed != UpdateSpeed::High &&
                 settings_.updateSpeed != UpdateSpeed::Paused) {
+                const bool logPerf = DiagLogger::Instance().IsEnabled();
+                ScopedDiagStage diagStage("PerfSampleTick");
+                int64_t tStart = logPerf ? DiagLogger::QpcNow() : 0;
                 DWORD totalThreads = 0;
                 DWORD totalHandles = 0;
                 for (const auto& p : procMon_.Processes()) {
@@ -2497,6 +2665,17 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 }
                 perfMon_.Sample(static_cast<DWORD>(procMon_.Processes().size()), totalThreads, totalHandles);
                 UpdateTrayIcon(perfMon_.Cpu().utilization);
+                if (logPerf) {
+                    double totalMs = DiagLogger::QpcToMs(tStart, DiagLogger::QpcNow());
+                    if (totalMs >= static_cast<double>(DiagLogger::Instance().SlowRefreshThresholdMs())) {
+                        const auto& pf = perfMon_.LastTiming();
+                        DiagLogger::Instance().Logf(
+                            "SLOW_PERF_TICK",
+                            "tab=%d total=%.1fms pdh=%.1f cpu=%.1f mem=%.1f dsk=%.1f netRef=%.1f netSmp=%.1f gpu=%.1f ring=%.1f",
+                            settings_.activeTab, totalMs,
+                            pf.pdhMs, pf.cpuMs, pf.memMs, pf.diskMs, pf.netRefreshMs, pf.netSampleMs, pf.gpuMs, pf.ringMs);
+                    }
+                }
             }
             return 0;
         }
@@ -2658,6 +2837,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
 
+    case WM_APP_DIAG_PING:
+        DiagLogger::Instance().OnUiPingAck();
+        return 0;
+
     case WM_APP_NAV_TO_DETAILS:
         NavigateToDetails(static_cast<DWORD>(wParam));
         return 0;
@@ -2724,6 +2907,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
 
     case WM_DESTROY:
+        DiagLogger::Instance().AttachMainWindow(nullptr);
         simpleLv_.Detach();
         tabProcesses_.Destroy();
         tabPerf_.Destroy();

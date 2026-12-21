@@ -6,6 +6,7 @@
 #include <iphlpapi.h>
 #include <windows.h>
 #include "process_monitor.h"
+#include "diag_logger.h"
 #include "format_util.h"
 #include <winternl.h>
 #include <pdh.h>
@@ -819,8 +820,19 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation"));
     if (!pfnNtQuerySys) return;
 
+    const bool logTiming = DiagLogger::Instance().IsEnabled();
+    lastTiming_ = {};
+    int64_t tStart = logTiming ? DiagLogger::QpcNow() : 0;
+
+    int64_t t0 = tStart;
     CollectVisibleWindows();
+    int64_t t1 = logTiming ? DiagLogger::QpcNow() : 0;
     SamplePdh();
+    int64_t t2 = logTiming ? DiagLogger::QpcNow() : 0;
+    if (logTiming) {
+        lastTiming_.winEnumMs = DiagLogger::QpcToMs(t0, t1);
+        lastTiming_.pdhMs = DiagLogger::QpcToMs(t1, t2);
+    }
 
     // System timing delta
     FILETIME idleFt{}, kernelFt{}, userFt{};
@@ -861,6 +873,7 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
     }
 
     // Query SystemProcessInformation
+    int64_t tNt0 = logTiming ? DiagLogger::QpcNow() : 0;
     ULONG bufSize = 512 * 1024;
     std::vector<BYTE> sysBuf(bufSize);
     ULONG retLen = 0;
@@ -869,6 +882,9 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
         bufSize = (retLen > bufSize ? retLen : bufSize * 2) + 64 * 1024;
         sysBuf.resize(bufSize);
         st = pfnNtQuerySys(5, sysBuf.data(), bufSize, &retLen);
+    }
+    if (logTiming) {
+        lastTiming_.ntQueryMs = DiagLogger::QpcToMs(tNt0, DiagLogger::QpcNow());
     }
     if (!NT_SUCCESS(st)) return;
 
@@ -901,7 +917,11 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
             }
 
             StaticMeta& meta = metaCache_[pid];
+            int64_t tMeta0 = logTiming ? DiagLogger::QpcNow() : 0;
             QueryStaticMeta(pid, info.createTime, info.name, meta, needCommandLines);
+            if (logTiming) {
+                lastTiming_.metaMs += DiagLogger::QpcToMs(tMeta0, DiagLogger::QpcNow());
+            }
 
             info.imagePath = meta.imagePath;
             info.description = meta.description;
@@ -1035,6 +1055,7 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
     // Non-elevated fallback (and backup when ETW kernel session is unavailable):
     // Attribute live system adapter throughput across processes holding active TCP/UDP sockets,
     // weighted by per-process OtherTransferCount (Winsock/AFD IOCTL byte deltas).
+    int64_t tNet0 = logTiming ? DiagLogger::QpcNow() : 0;
     if (!etwRunning_.load() && totals_.networkBytesPerSec > 0.0 && !nextList.empty()) {
         std::unordered_map<DWORD, uint32_t> tcpEstabByPid;
         std::unordered_map<DWORD, uint32_t> udpByPid;
@@ -1077,6 +1098,10 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
         }
     }
 
+    if (logTiming) {
+        lastTiming_.netFallbackMs = DiagLogger::QpcToMs(tNet0, DiagLogger::QpcNow());
+    }
+
     prevTimings_.swap(nextTimings);
     processes_.swap(nextList);
 
@@ -1088,6 +1113,9 @@ void ProcessMonitor::Refresh(bool showFullAccountName, bool needCommandLines) {
             if (it != metaCache_.end()) pruned[p.pid] = std::move(it->second);
         }
         metaCache_.swap(pruned);
+    }
+    if (logTiming) {
+        lastTiming_.totalMs = DiagLogger::QpcToMs(tStart, DiagLogger::QpcNow());
     }
 }
 

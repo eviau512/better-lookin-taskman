@@ -71,6 +71,8 @@ struct AppSettings {
     bool preLaunchSampling = false;
     bool preLaunchSamplingUserSet = false;
     bool keepExplorerAlive = true;
+    bool diagLogEnabled = false;
+    std::wstring diagLogDir;
     bool groupByType = true;
     bool showKernelTimes = false;
     bool cpuLogicalView = false;

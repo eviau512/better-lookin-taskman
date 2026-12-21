@@ -22,6 +22,25 @@ static void WriteDword(HKEY hKey, const wchar_t* name, DWORD val) {
     RegSetValueExW(hKey, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(DWORD));
 }
 
+static void ReadString(HKEY hKey, const wchar_t* name, std::wstring& out) {
+    DWORD type = 0, size = 0;
+    if (RegQueryValueExW(hKey, name, nullptr, &type, nullptr, &size) != ERROR_SUCCESS ||
+        (type != REG_SZ && type != REG_EXPAND_SZ) || size == 0) {
+        return;
+    }
+    std::wstring buf(size / sizeof(wchar_t) + 1, L'\0');
+    DWORD cb = static_cast<DWORD>(buf.size() * sizeof(wchar_t));
+    if (RegQueryValueExW(hKey, name, nullptr, &type, reinterpret_cast<BYTE*>(&buf[0]), &cb) == ERROR_SUCCESS) {
+        size_t len = wcsnlen(buf.c_str(), buf.size());
+        out.assign(buf.c_str(), len);
+    }
+}
+
+static void WriteString(HKEY hKey, const wchar_t* name, const std::wstring& val) {
+    DWORD cb = static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t));
+    RegSetValueExW(hKey, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(val.c_str()), cb);
+}
+
 static void ReadIntArray(HKEY hKey, const wchar_t* name, int* dst, int count, int minVal, int maxVal) {
     int tmp[32] = {};
     if (count <= 0 || count > 32) return;
@@ -71,6 +90,8 @@ void LoadSettings(AppSettings& s) {
     ReadBool(hKey, L"PreLaunchSampling", s.preLaunchSampling);
     ReadBool(hKey, L"PreLaunchSamplingUserSet", s.preLaunchSamplingUserSet);
     ReadBool(hKey, L"KeepExplorerAlive", s.keepExplorerAlive);
+    ReadBool(hKey, L"DiagLogEnabled", s.diagLogEnabled);
+    ReadString(hKey, L"DiagLogDir", s.diagLogDir);
     ReadBool(hKey, L"GroupByType", s.groupByType);
     ReadBool(hKey, L"ShowKernelTimes", s.showKernelTimes);
     ReadBool(hKey, L"CpuLogicalView", s.cpuLogicalView);
@@ -139,6 +160,8 @@ void SaveSettings(const AppSettings& s) {
     WriteDword(hKey, L"PreLaunchSampling", s.preLaunchSampling ? 1 : 0);
     WriteDword(hKey, L"PreLaunchSamplingUserSet", s.preLaunchSamplingUserSet ? 1 : 0);
     WriteDword(hKey, L"KeepExplorerAlive", s.keepExplorerAlive ? 1 : 0);
+    WriteDword(hKey, L"DiagLogEnabled", s.diagLogEnabled ? 1 : 0);
+    WriteString(hKey, L"DiagLogDir", s.diagLogDir);
     WriteDword(hKey, L"GroupByType", s.groupByType ? 1 : 0);
     WriteDword(hKey, L"ShowKernelTimes", s.showKernelTimes ? 1 : 0);
     WriteDword(hKey, L"CpuLogicalView", s.cpuLogicalView ? 1 : 0);

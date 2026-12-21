@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <winternl.h>
 #include "perf_monitor.h"
+#include "diag_logger.h"
 #include "format_util.h"
 #include <psapi.h>
 #include <pdh.h>
@@ -1114,26 +1115,44 @@ void PerfMonitor::Sample(DWORD processCount, DWORD totalThreads, DWORD totalHand
     if (dtSec < 0.05) dtSec = 0.05;
     prevSampleTickMs_ = now;
 
+    const bool logTiming = DiagLogger::Instance().IsEnabled();
+    lastTiming_ = {};
+    int64_t tStart = logTiming ? DiagLogger::QpcNow() : 0;
+
     if (pdhReady_.load(std::memory_order_acquire) && pdhQuery_) {
+        int64_t tP0 = logTiming ? DiagLogger::QpcNow() : 0;
         PdhCollectQueryData(static_cast<PDH_HQUERY>(pdhQuery_));
+        if (logTiming) lastTiming_.pdhMs = DiagLogger::QpcToMs(tP0, DiagLogger::QpcNow());
     }
 
     RawPerfSlot slot{};
     slot.timestampMs = GetNowUtcMs();
 
     double prevPrelaunchCpu = cpu_.utilization;
+    int64_t tC0 = logTiming ? DiagLogger::QpcNow() : 0;
     SampleCpu(processCount, totalThreads, totalHandles);
+    int64_t tM0 = logTiming ? DiagLogger::QpcNow() : 0;
     SampleMemory();
+    int64_t tD0 = logTiming ? DiagLogger::QpcNow() : 0;
     SampleDisks();
+    int64_t tN0 = logTiming ? DiagLogger::QpcNow() : 0;
     SampleNetworks(dtSec);
+    int64_t tN1 = logTiming ? DiagLogger::QpcNow() : 0;
+    if (logTiming) {
+        lastTiming_.cpuMs = DiagLogger::QpcToMs(tC0, tM0);
+        lastTiming_.memMs = DiagLogger::QpcToMs(tM0, tD0);
+        lastTiming_.diskMs = DiagLogger::QpcToMs(tD0, tN0);
+    }
 
     if (baselineTick) {
         SampleGpus();
+        if (logTiming) lastTiming_.gpuMs = DiagLogger::QpcToMs(tN1, DiagLogger::QpcNow());
         SyncFromSharedRing(!cachedSlots_.empty());
         if (cpu_.utilization <= 0.0 && prevPrelaunchCpu > 0.0) {
             cpu_.utilization = prevPrelaunchCpu;
         }
         RebuildHistoriesForSpeed(activeSpeed_);
+        if (logTiming) lastTiming_.totalMs = DiagLogger::QpcToMs(tStart, DiagLogger::QpcNow());
         return;
     }
 
@@ -1157,7 +1176,9 @@ void PerfMonitor::Sample(DWORD processCount, DWORD totalThreads, DWORD totalHand
         slot.netRecvMbps[i] = static_cast<float>((nets_[static_cast<size_t>(i)].recvBytesPerSec * 8.0) / 1000000.0);
     }
 
+    int64_t tG0 = logTiming ? DiagLogger::QpcNow() : 0;
     SampleGpus();
+    int64_t tG1 = logTiming ? DiagLogger::QpcNow() : 0;
     int ng = (std::min)(static_cast<int>(gpus_.size()), kMaxRawGpus);
     for (int i = 0; i < ng; ++i) {
         const auto& g = gpus_[static_cast<size_t>(i)];
@@ -1169,8 +1190,15 @@ void PerfMonitor::Sample(DWORD processCount, DWORD totalThreads, DWORD totalHand
         slot.gpuDedMem[i]  = static_cast<float>(g.histDedMem.empty() ? 0.0 : g.histDedMem.back());
     }
 
+    int64_t tR0 = logTiming ? DiagLogger::QpcNow() : 0;
     AppendSlotToSharedRing(slot);
     RebuildHistoriesForSpeed(activeSpeed_);
+    if (logTiming) {
+        int64_t tEnd = DiagLogger::QpcNow();
+        lastTiming_.gpuMs = DiagLogger::QpcToMs(tG0, tG1);
+        lastTiming_.ringMs = DiagLogger::QpcToMs(tR0, tEnd);
+        lastTiming_.totalMs = DiagLogger::QpcToMs(tStart, tEnd);
+    }
 }
 
 void PerfMonitor::SampleCpu(DWORD processCount, DWORD totalThreads, DWORD totalHandles) {
@@ -1324,10 +1352,14 @@ void PerfMonitor::SampleDisks() {
 }
 
 void PerfMonitor::SampleNetworks(double dtSec) {
+    const bool logTiming = DiagLogger::Instance().IsEnabled();
     ULONGLONG now = GetTickCount64();
     if (lastNetEnumTickMs_ == 0 || (now - lastNetEnumTickMs_) >= 3000ULL) {
+        int64_t tRef0 = logTiming ? DiagLogger::QpcNow() : 0;
         RefreshNetworks(true);
+        if (logTiming) lastTiming_.netRefreshMs = DiagLogger::QpcToMs(tRef0, DiagLogger::QpcNow());
     }
+    int64_t tS0 = logTiming ? DiagLogger::QpcNow() : 0;
     for (auto& n : nets_) {
         MIB_IF_ROW2 row{};
         row.InterfaceLuid.Value = n.luidValue;
@@ -1345,6 +1377,7 @@ void PerfMonitor::SampleNetworks(double dtSec) {
             n.hasPrevOctets = true;
         }
     }
+    if (logTiming) lastTiming_.netSampleMs = DiagLogger::QpcToMs(tS0, DiagLogger::QpcNow());
 }
 
 static bool ParseGpuAdapterLuid(const wchar_t* instName, LUID& outLuid, std::wstring& outEngType) {

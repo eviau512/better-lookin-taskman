@@ -17,6 +17,8 @@ enum class IfeoPathChoice {
     CopyToFolder = 2,
 };
 
+bool ShowPickFolderDialog(HWND parent, const wchar_t* title, std::wstring& outDir,
+                          const wchar_t* testEnvOverride = nullptr);
 IfeoPathChoice ShowIfeoPathChoiceDialog(HWND parent, const AppSettings& settings,
                                         const PathCheckResult& pathCheck, std::wstring& outTargetPath);
 void ShowIfeoCountdownDialog(HWND parent, const AppSettings& settings, const std::wstring& protectedExePath);

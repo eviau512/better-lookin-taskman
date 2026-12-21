@@ -429,15 +429,16 @@ void ShowAboutDialog(HWND parent, const AppSettings& settings) {
 // ============================================================================
 // IFEO Path Choice Dialog (#52)
 // ============================================================================
-namespace {
-
-bool PickTargetFolder(HWND parent, const wchar_t* title, std::wstring& outDir) {
-    wchar_t envDir[MAX_PATH * 4] = {};
-    DWORD envLen = GetEnvironmentVariableW(L"TASKMGR_ENH_IFEO_TEST_COPY_DIR", envDir, ARRAYSIZE(envDir));
-    if (envLen > 0 && envLen < ARRAYSIZE(envDir)) {
-        outDir = envDir;
-        while (outDir.size() > 3 && (outDir.back() == L'\\' || outDir.back() == L'/')) outDir.pop_back();
-        return !outDir.empty();
+bool ShowPickFolderDialog(HWND parent, const wchar_t* title, std::wstring& outDir,
+                          const wchar_t* testEnvOverride) {
+    if (testEnvOverride && *testEnvOverride) {
+        wchar_t envDir[MAX_PATH * 4] = {};
+        DWORD envLen = GetEnvironmentVariableW(testEnvOverride, envDir, ARRAYSIZE(envDir));
+        if (envLen > 0 && envLen < ARRAYSIZE(envDir)) {
+            outDir = envDir;
+            while (outDir.size() > 3 && (outDir.back() == L'\\' || outDir.back() == L'/')) outDir.pop_back();
+            return !outDir.empty();
+        }
     }
 
     IFileOpenDialog* pfd = nullptr;
@@ -468,6 +469,12 @@ bool PickTargetFolder(HWND parent, const wchar_t* title, std::wstring& outDir) {
     }
     pfd->Release();
     return ok;
+}
+
+namespace {
+
+bool PickTargetFolder(HWND parent, const wchar_t* title, std::wstring& outDir) {
+    return ShowPickFolderDialog(parent, title, outDir, L"TASKMGR_ENH_IFEO_TEST_COPY_DIR");
 }
 
 struct IfeoChoiceCtx {

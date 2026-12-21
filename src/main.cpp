@@ -7,6 +7,7 @@
 #include <cwchar>
 
 #include "resource.h"
+#include "core/diag_logger.h"
 #include "core/format_util.h"
 #include "core/ifeo_manager.h"
 #include "core/perf_monitor.h"
@@ -164,6 +165,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     bool isDaemon = false;
     bool isIfeoInstall = false;
     bool isIfeoUninstall = false;
+    bool cliEnableLog = false;
+    std::wstring cliLogDir;
     std::wstring ifeoTargetPath;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -185,6 +188,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             } else if (_wcsicmp(argv[i], L"/ifeo-uninstall") == 0 || _wcsicmp(argv[i], L"-ifeo-uninstall") == 0) {
                 isIfeoUninstall = true;
                 if (i + 1 < argc) ifeoTargetPath = argv[++i];
+            } else if ((argv[i][0] == L'/' || argv[i][0] == L'-') &&
+                       _wcsnicmp(argv[i] + 1, L"log:", 4) == 0 && argv[i][5] != L'\0') {
+                cliEnableLog = true;
+                cliLogDir = argv[i] + 5;
+            } else if (_wcsicmp(argv[i], L"/log") == 0 || _wcsicmp(argv[i], L"-log") == 0) {
+                cliEnableLog = true;
             } else if ((argv[i][0] == L'/' || argv[i][0] == L'-') &&
                        _wcsnicmp(argv[i] + 1, L"tab:", 4) == 0 &&
                        argv[i][5] >= L'0' && argv[i][5] <= L'7' && argv[i][6] == L'\0') {
@@ -283,6 +292,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                 StopAndUnregisterDaemon();
             }
         }
+        if (cliEnableLog) {
+            std::wstring dirToUse = cliLogDir;
+            if (dirToUse.empty()) {
+                taskman::AppSettings tmpSet;
+                taskman::LoadSettings(tmpSet);
+                dirToUse = tmpSet.diagLogDir;
+            }
+            if (!dirToUse.empty()) {
+                taskman::DiagLogger::Instance().Configure(true, dirToUse);
+            }
+        }
         taskman::MainWindow mainWin;
         if (mainWin.Create(nCmdShow, requestedTab)) {
             if (hElevatedRingHold) {
@@ -315,6 +335,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         }
     }
 
+    taskman::DiagLogger::Instance().Shutdown();
     Gdiplus::GdiplusShutdown(gdipToken);
     if (SUCCEEDED(hrCom)) CoUninitialize();
     if (hMutex) CloseHandle(hMutex);

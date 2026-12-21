@@ -354,6 +354,14 @@ struct Strings {
     const wchar_t* ifeoRestoreDoneBody;
     const wchar_t* ifeoErrTitle;
     const wchar_t* ifeoErrFailedFmt;
+
+    // Diagnostic Stutter Logger (#58)
+    const wchar_t* menuDiagLog;
+    const wchar_t* enhDiagLogEnable;
+    const wchar_t* enhDiagLogChooseDir;
+    const wchar_t* enhDiagLogOpenDir;
+    const wchar_t* diagPickFolderTitle;
+    const wchar_t* diagWriteErrFmt;
 };
 
 inline LangMode GetEffectiveLang(LangMode mode) {
@@ -709,7 +717,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"Original Task Manager Restored",
         L"Original Windows Task Manager has been restored and file protection on TaskmgrEnhanced.exe has been unlocked.\n\nIts folder has been opened. Close this Task Manager window first if you want to delete the file manually.",
         L"Task Manager Replacement (IFEO)",
-        L"Operation failed or was cancelled (error %lu)."
+        L"Operation failed or was cancelled (error %lu).",
+        L"Diagnostic &Log",
+        L"&Enable stutter diagnostic log",
+        L"Choose log &directory...",
+        L"&Open log directory",
+        L"Select a folder for TaskmgrEnhanced diagnostic logs (non-C: drive recommended)",
+        L"Failed to create or write diagnostic log in the selected directory (error %lu)."
     };
 
     static const Strings kZh = {
@@ -1044,7 +1058,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"已恢复原版任务管理器",
         L"已关闭 IFEO 并恢复系统原版任务管理器，同时已解除程序文件的防删除权限保护并为您打开所在文件夹。\n\n如需删除该文件，请先关闭当前任务管理器窗口后再手动删除。",
         L"替代任务管理器 (IFEO)",
-        L"操作失败或已被取消（错误码：%lu）。"
+        L"操作失败或已被取消（错误码：%lu）。",
+        L"诊断日志(&D)",
+        L"启用卡顿诊断日志(&E)",
+        L"选择日志目录...(&L)",
+        L"打开日志目录(&O)",
+        L"选择诊断日志保存目录（建议选择非 C 盘目录）",
+        L"无法在所选目录创建或写入诊断日志（错误码：%lu）。"
     };
 
     static const Strings kZhTw = {
@@ -1379,7 +1399,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"已恢復原版工作管理員",
         L"已關閉 IFEO 並恢復系統原版工作管理員，同時已解除檔案保護並開啟所在資料夾。\n\n如需刪除此檔案，請先關閉目前的工作管理員視窗後再手動刪除。",
         L"替代工作管理員 (IFEO)",
-        L"操作失敗或已取消（錯誤碼：%lu）。"
+        L"操作失敗或已取消（錯誤碼：%lu）。",
+        L"診斷日誌(&D)",
+        L"啟用卡頓診斷日誌(&E)",
+        L"選擇日誌目錄...(&L)",
+        L"開啟日誌目錄(&O)",
+        L"選擇診斷日誌儲存目錄（建議選擇非 C 磁碟機）",
+        L"無法在所選目錄建立或寫入診斷日誌（錯誤碼：%lu）。"
     };
 
     static const Strings kJa = {
@@ -1714,7 +1740,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"元のタスク マネージャーに戻しました",
         L"IFEO を解除して元のタスク マネージャーに戻し、ファイル保護を解除してフォルダーを開きました。\n\nファイルを削除する場合は、このタスク マネージャーを閉じてから手動で削除してください。",
         L"タスク マネージャーの置き換え (IFEO)",
-        L"操作に失敗したかキャンセルされました (エラー %lu)。"
+        L"操作に失敗したかキャンセルされました (エラー %lu)。",
+        L"診断ログ(&D)",
+        L"遅延診断ログを有効化(&E)",
+        L"ログ保存先フォルダーを選択...(&L)",
+        L"ログ フォルダーを開く(&O)",
+        L"診断ログを保存するフォルダーを選択してください (C: 以外推奨)",
+        L"選択したフォルダーに診断ログを作成または書き込めませんでした (エラー %lu)。"
     };
 
     static const Strings kKo = {
@@ -2049,7 +2081,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"원본 작업 관리자 복원됨",
         L"IFEO를 해제하고 원본 작업 관리자를 복원했으며 파일 보호를 풀고 폴더를 열었습니다.\n\n파일을 삭제하려면 먼저 이 작업 관리자 창을 닫은 후 수동으로 삭제하세요.",
         L"작업 관리자 대체 (IFEO)",
-        L"작업이 실패했거나 취소되었습니다 (오류 %lu)."
+        L"작업이 실패했거나 취소되었습니다 (오류 %lu).",
+        L"진단 로그(&D)",
+        L"지연 진단 로그 사용(&E)",
+        L"로그 폴더 선택...(&L)",
+        L"로그 폴더 열기(&O)",
+        L"진단 로그를 저장할 폴더 선택 (C: 외 드라이브 권장)",
+        L"선택한 폴더에 진단 로그를 생성하거나 쓸 수 없습니다 (오류 %lu)."
     };
 
     static const Strings kDe = {
@@ -2384,7 +2422,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"Originaler Task-Manager wiederhergestellt",
         L"IFEO wurde deaktiviert, der originale Task-Manager wiederhergestellt und der Dateischutz aufgehoben. Der Ordner wurde geöffnet.\n\nSchließen Sie zuerst dieses Fenster, falls Sie die Datei manuell löschen möchten.",
         L"Task-Manager-Ersetzung (IFEO)",
-        L"Vorgang fehlgeschlagen oder abgebrochen (Fehler %lu)."
+        L"Vorgang fehlgeschlagen oder abgebrochen (Fehler %lu).",
+        L"Diagnose&protokoll",
+        L"Ruckler-Diagnoseprotokoll &aktivieren",
+        L"Protokoll&ordner wählen...",
+        L"Protokollordner &öffnen",
+        L"Ordner für Diagnoseprotokolle wählen (nicht auf C: empfohlen)",
+        L"Diagnoseprotokoll konnte im gewählten Ordner nicht erstellt oder geschrieben werden (Fehler %lu)."
     };
 
     static const Strings kFr = {
@@ -2719,7 +2763,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"Gestionnaire des tâches d'origine restauré",
         L"Le Gestionnaire des tâches d'origine a été restauré, la protection du fichier levée et le dossier ouvert.\n\nFermez d'abord cette fenêtre si vous souhaitez supprimer le fichier manuellement.",
         L"Remplacement du Gestionnaire des tâches (IFEO)",
-        L"Échec de l'opération ou annulation (erreur %lu)."
+        L"Échec de l'opération ou annulation (erreur %lu).",
+        L"Journal de &diagnostic",
+        L"&Activer le journal de ralentissements",
+        L"Choisir le &dossier des journaux...",
+        L"&Ouvrir le dossier des journaux",
+        L"Sélectionner un dossier pour les journaux (hors C: recommandé)",
+        L"Impossible de créer ou d'écrire le journal dans le dossier sélectionné (erreur %lu)."
     };
 
     static const Strings kEs = {
@@ -3054,7 +3104,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"Administrador de tareas original restaurado",
         L"Se restauró el Administrador de tareas original, se desbloqueó el archivo y se abrió su carpeta.\n\nCierre esta ventana primero si desea eliminar el archivo manualmente.",
         L"Reemplazo del Administrador de tareas (IFEO)",
-        L"La operación falló o fue cancelada (error %lu)."
+        L"La operación falló o fue cancelada (error %lu).",
+        L"Registro de &diagnóstico",
+        L"&Activar registro de diagnóstico de bloqueos",
+        L"Elegir &carpeta de registros...",
+        L"&Abrir carpeta de registros",
+        L"Seleccionar carpeta para registros (se recomienda fuera de C:)",
+        L"No se pudo crear ni escribir el registro en la carpeta seleccionada (error %lu)."
     };
 
     static const Strings kRu = {
@@ -3389,7 +3445,13 @@ inline const Strings& GetStrings(LangMode mode) {
         L"Исходный Диспетчер задач восстановлен",
         L"Исходный Диспетчер задач восстановлен, защита файла снята, папка открыта.\n\nЧтобы удалить файл вручную, сначала закройте это окно Диспетчера задач.",
         L"Замена Диспетчера задач (IFEO)",
-        L"Операция не выполнена или отменена (ошибка %lu)."
+        L"Операция не выполнена или отменена (ошибка %lu).",
+        L"Журнал &диагностики",
+        L"&Включить журнал диагностики задержек",
+        L"Выбрать &папку для журнала...",
+        L"&Открыть папку журнала",
+        L"Выберите папку для журнала диагностики (рекомендуется не C:)",
+        L"Не удалось создать или записать журнал в выбранную папку (ошибка %lu)."
     };
 
     switch (GetEffectiveLang(mode)) {

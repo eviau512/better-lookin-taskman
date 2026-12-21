@@ -57,6 +57,9 @@ private:
     void SyncPreLaunchDaemon();
     void ToggleReplaceTaskManager();
     void RestoreOriginalTaskManager();
+    void ToggleDiagLog();
+    void ChooseDiagLogDir();
+    void OpenDiagLogDir();
     void UpdatePrimaryActionButton();
     void LayoutFooterButtons();
     void SaveAllTabColumnWidths();
